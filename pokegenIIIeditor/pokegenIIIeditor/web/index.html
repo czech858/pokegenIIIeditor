@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pokegenIIIeditor</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="ball"></span>
+    <h1>pokegenIIIeditor</h1>
+    <span id="project-path" class="muted"></span>
+    <span id="project-profile" class="badge"></span>
+    <button id="project-switch" class="small" title="Switch codebase">⇄ Codebase</button>
+  </div>
+  <nav>
+    <button data-tab="pokemon" class="active">Pokémon</button>
+    <button data-tab="encounters">Encounters</button>
+    <button data-tab="trainers">Trainers</button>
+    <button data-tab="maps">Maps &amp; Routes</button>
+    <button data-tab="validate">Validate</button>
+  </nav>
+</header>
+
+<div class="toolbar">
+  <button id="toolbar-new-move">＋ New Move</button>
+  <button id="toolbar-new-item">＋ New Item</button>
+  <div class="menu-wrap">
+    <button id="compile-menu-btn">Compile ▾</button>
+    <div id="compile-menu" class="menu-popup hidden">
+      <label class="check"><input type="checkbox" id="compile-modern"> MODERN build (arm-none-eabi-gcc)</label>
+      <label class="check"><input type="checkbox" id="compile-clean"> Clean before building</label>
+      <label class="field">Jobs <input type="number" id="compile-jobs" min="1" max="64" value="4"></label>
+      <hr>
+      <button id="compile-gba" class="primary">Build .gba ROM</button>
+      <button id="compile-bps">Build .bps patch…</button>
+      <button id="launch-emu-toolbar">Test ROM in mGBA</button>
+    </div>
+  </div>
+  <span id="toolbar-status" class="muted"></span>
+</div>
+
+<main>
+  <!-- ============================ Pokémon ============================ -->
+  <section id="tab-pokemon" class="tab active">
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <input id="species-search" type="search" placeholder="Search species…">
+        <button id="add-species-btn" class="primary" title="Add a new Pokémon">＋ Add</button>
+      </div>
+      <ul id="species-list" class="species-list"></ul>
+    </aside>
+    <div id="species-detail" class="detail">
+      <p class="muted">Select a Pokémon on the left.</p>
+    </div>
+  </section>
+
+  <!-- =========================== Encounters ========================= -->
+  <section id="tab-encounters" class="tab">
+    <div class="toolbar">
+      <label>Encounter group
+        <select id="enc-group"></select>
+      </label>
+      <label>Map / area
+        <select id="enc-map"></select>
+      </label>
+    </div>
+    <div id="enc-detail" class="panel"></div>
+  </section>
+
+  <!-- ============================ Trainers ========================== -->
+  <section id="tab-trainers" class="tab">
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <input id="trainer-search" type="search" placeholder="Search trainers…">
+      </div>
+      <ul id="trainer-list" class="species-list"></ul>
+    </aside>
+    <div id="trainer-detail" class="detail">
+      <p class="muted">Select a trainer on the left.</p>
+    </div>
+  </section>
+
+  <!-- ========================= Maps & Routes ======================== -->
+  <section id="tab-maps" class="tab">
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <input id="map-search" type="search" placeholder="Search maps…">
+        <label class="check"><input type="checkbox" id="map-routes-only"> Routes only</label>
+      </div>
+      <ul id="map-list" class="species-list"></ul>
+    </aside>
+    <div id="map-detail" class="detail">
+      <p class="muted">Select a map on the left.</p>
+    </div>
+  </section>
+
+  <!-- ============================ Validate ========================== -->
+  <section id="tab-validate" class="tab">
+    <div class="panel">
+      <h2>Project checks</h2>
+      <p class="muted">Structural checks always run. C syntax checks use the host gcc
+        (if available). A full build needs an ARM toolchain.</p>
+      <div class="row">
+        <label class="check"><input type="checkbox" id="val-syntax" checked> C syntax checks</label>
+        <label class="check"><input type="checkbox" id="val-build"> Full build (make)</label>
+        <button id="run-validation" class="primary">Run checks</button>
+      </div>
+      <div id="validation-results"></div>
+    </div>
+    <div class="panel">
+      <h2>Build & test</h2>
+      <p class="muted">Builds the ROM with <span class="mono">make</span>, then can launch it in mGBA.</p>
+      <div class="row">
+        <button id="build-rom" class="blue">Build ROM</button>
+        <button id="launch-emu">Test in mGBA</button>
+        <span id="emulator-info" class="muted"></span>
+      </div>
+      <pre id="build-log" class="mono build-log"></pre>
+    </div>
+    <div class="panel">
+      <h2>Backups</h2>
+      <p class="muted">Every write is backed up first. Restore a whole editing session below.</p>
+      <div id="backup-list"></div>
+    </div>
+  </section>
+</main>
+
+<div id="modal-root"></div>
+<div id="toast" class="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
