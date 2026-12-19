@@ -71,6 +71,7 @@ def parse_enums(text: str) -> dict[str, int]:
         # Drop preprocessor conditionals so guarded enum members are counted.
         body = re.sub(r"(?m)^[ \t]*#.*$", "", body)
         next_val = 0
+        unresolved = False
         for part in split_top_level(body):
             part = part.strip()
             if not part:
@@ -81,14 +82,21 @@ def parse_enums(text: str) -> dict[str, int]:
                 expr = expr.strip()
                 try:
                     next_val = int(expr, 0)
+                    unresolved = False
                 except ValueError:
                     # Expression: try to resolve against already known names.
-                    next_val = _eval_expr(expr, out)
-                    if next_val is None:
+                    resolved = _eval_expr(expr, out)
+                    if resolved is None:
                         out[name] = None  # type: ignore[assignment]
+                        unresolved = True
                         continue
+                    next_val = resolved
+                    unresolved = False
             else:
                 name = part
+            if unresolved:
+                out[name] = None  # type: ignore[assignment]
+                continue
             out[name] = next_val
             next_val += 1
     return out

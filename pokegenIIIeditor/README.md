@@ -120,6 +120,37 @@ only do this on a trusted network).
   pokeemerald-expansion's Showdown-style `src/data/trainers.party` (plus
   `trainers_frlg.party` and `battle_partners.party`).
 
+### Abilities tab
+- Browse/search every ability and create a new one (＋ Add): a new constant is
+  appended after the existing abilities (ids stay stable), with its title,
+  description and data entry cloned from a template. For
+  pokeemerald-expansion the `gAbilitiesInfo` entry is added; for classic
+  layouts the name/description tables and `ABILITIES_COUNT` are updated.
+- The "share the template's effect code" option also duplicates the template's
+  C dispatch points (`case ABILITY_X:` labels and `== ABILITY_X` conditions).
+- Edit the ability name/description and, for pokeemerald-expansion, the
+  `gAbilitiesInfo` fields such as `aiRating` and boolean ability flags.
+- The ability window lists the battle scripts associated with the selected
+  ability (from C references and script label names). You can view/edit the
+  script body and title, save, duplicate, rename or delete it, assign it to a
+  script list, and replace the exact C `BattleScript_*` reference an ability
+  uses.
+
+### Scripts tab
+- A script editor with autocomplete while typing: constants, variables
+  (`VAR_*`, `FLAG_*`, `SPECIAL_*`, ...), event/battle/movement commands, macros
+  and script labels, all indexed from the selected codebase.
+- Choose a script list and a slot, then insert the script:
+  - assembly pointer lists such as `gBattleScriptsForMoveEffects`,
+    `gBattlescriptsForUsingItem`, `gBattlescriptsForBallThrow` and any
+    ability/other script list in the project,
+  - object effect animation tables (`sAnimTable_*`),
+  - pokeemerald-expansion move effects (`gBattleMoveEffects`).
+- Existing scripts can be edited, duplicated, renamed and deleted; assigning a
+  script puts it into a chosen list slot (or appends it).
+- Inserting creates a new labelled script (or replaces the chosen slot) and
+  writes it through the normal backup/atomic-write path.
+
 ### Maps & Routes tab
 - Browse every map, or filter to routes.
 - Edit map metadata (name, music, weather, map type, region, ...), connections,
@@ -238,6 +269,15 @@ relative Unown form ids) shifts by one. The editor updates:
   editing existing entries is. The host-gcc syntax harness is only wired for
   pokeemerald-master (use the full build elsewhere). Trainer creation is still
   not supported in any profile.
+- Script insertion does not renumber effect enums: choosing a slot replaces
+  that slot's script reference, while "(append)" adds a trailing entry. New
+  script definitions are appended to the same assembly file as the list (or to
+  `data/battle_scripts_1.s` for struct fields). Symbol indexing runs once per
+  project and may take a few seconds on large checkouts.
+- Ability-to-script association is heuristic (label names plus nearby
+  `BattleScript_*` references in C). Deleting a script that is still referenced
+  from C is refused; references in script lists are replaced with a fallback so
+  enum-indexed tables keep their indices.
 - Expansion form entries defined by macros (for example
   `[SPECIES_ARCEUS_FIRE] = ARCEUS_SPECIES_INFO(...)`) are listed and can be
   inspected, but field-by-field editing requires the macro to be expanded into a
@@ -263,6 +303,8 @@ pokemon_editor/
     ├── encounters.py       wild_encounters.json editing
     ├── trainers.py         trainers.h / trainer_parties.h editing
     ├── maps.py             map.json / object events / routes
+    ├── abilities.py        ability names, descriptions and fields
+    ├── scripts.py          symbol index, script lists, script insertion
     ├── expansion_species.py  expansion species model (split headers)
     ├── expansion_moves.py    expansion moves, items, move pool, evolutions
     ├── expansion_trainers.py expansion .party trainer editing

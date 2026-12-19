@@ -11,9 +11,10 @@ import threading
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from . import build as buildmod
+from .abilities import AbilityModel
 from .constants import Constants
 from .creators import CreatorModel
 from .encounters import EncounterModel
@@ -24,6 +25,7 @@ from .maps import MapModel
 from .project import (
     PROFILE_LABELS, Project, ProjectError, discover_projects, is_project_dir,
 )
+from .scripts import ScriptModel
 from .species import SpeciesModel
 from .trainers import TrainerModel
 from .validation import Validator, toolchain_available
@@ -69,6 +71,12 @@ class Api:
 
     def map_model(self) -> MapModel:
         return self._model("maps", lambda: MapModel(self.project, self.constants()))
+
+    def ability_model(self) -> AbilityModel:
+        return self._model("abilities", lambda: AbilityModel(self.project, self.constants()))
+
+    def script_model(self) -> ScriptModel:
+        return self._model("scripts", lambda: ScriptModel(self.project, self.constants()))
 
     # ------------------------------------------------------------- responses
     def project_info(self) -> dict:
@@ -302,6 +310,77 @@ class Api:
     def object_assets(self, gfx: str) -> dict:
         return self.map_model().object_assets(gfx)
 
+    # -------------------------------------------------------------- abilities
+    def abilities(self) -> dict:
+        return {"abilities": self.ability_model().summary_list()}
+
+    def ability(self, const: str) -> dict:
+        return self.ability_model().detail(const)
+
+    def ability_action(self, const: str, payload: dict) -> dict:
+        return self.ability_model().update(const, payload)
+
+    def create_ability(self, payload: dict) -> dict:
+        return self.ability_model().create(payload)
+
+    def ability_effects(self, const: str) -> dict:
+        return {"sites": self.ability_model().effect_sites(const)}
+
+    def ability_scripts(self, const: str) -> dict:
+        fields = self.ability_model().detail(const).get("fields", {})
+        extras = [str(v).strip() for k, v in fields.items()
+                  if "script" in k.lower()
+                  and re.fullmatch(r"[A-Za-z_]\w*", str(v).strip() or "")]
+        return self.script_model().ability_scripts(const, extras)
+
+    # ---------------------------------------------------------------- scripts
+    def scripts(self) -> dict:
+        m = self.script_model()
+        return {"symbols": m.symbols(), "lists": m.lists()}
+
+    def script_detail(self, list_id: str) -> dict:
+        return self.script_model().list_detail(list_id)
+
+    def script_insert(self, payload: dict) -> dict:
+        list_id = payload.get("list") or ""
+        index = payload.get("index")
+        if index in ("", None):
+            index = None
+        else:
+            index = int(index)
+        return self.script_model().insert(
+            list_id, index, payload.get("text") or "", payload.get("label") or None)
+
+    def script_save(self, payload: dict) -> dict:
+        return self.script_model().save_script(payload.get("label") or "",
+                                               payload.get("body") or "")
+
+    def script_rename(self, payload: dict) -> dict:
+        return self.script_model().rename_script(payload.get("label") or "",
+                                                 payload.get("new_label") or "")
+
+    def script_duplicate(self, payload: dict) -> dict:
+        index = payload.get("index")
+        return self.script_model().duplicate_script(
+            payload.get("label") or "", payload.get("new_label") or None,
+            payload.get("list") or None,
+            None if index in ("", None) else int(index))
+
+    def script_delete(self, payload: dict) -> dict:
+        return self.script_model().delete_script(payload.get("label") or "")
+
+    def script_assign(self, payload: dict) -> dict:
+        index = payload.get("index")
+        return self.script_model().assign(
+            payload.get("list") or "", None if index in ("", None) else int(index),
+            payload.get("label") or "")
+
+    def script_replace_ref(self, payload: dict) -> dict:
+        return self.script_model().replace_reference(
+            payload.get("file") or "", int(payload.get("start", -1)),
+            int(payload.get("end", -1)), payload.get("old") or "",
+            payload.get("new") or "")
+
     # ------------------------------------------------------------ validation
     def validate(self, payload: dict) -> dict:
         v = Validator(self.project)
@@ -365,7 +444,9 @@ class Handler(BaseHTTPRequestHandler):
         self._dispatch(self._get)
 
     def _get(self) -> None:
-        path = unquote(urlparse(self.path).path)
+        parsed = urlparse(self.path)
+        path = unquote(parsed.path)
+        query = parse_qs(parsed.query)
         if path in ("/", "/index.html"):
             data = (WEB_DIR / "index.html").read_bytes()
             return self._send(200, data, "text/html; charset=utf-8")
@@ -427,6 +508,24 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/object_assets/([A-Za-z0-9_]+)", path)
         if m:
             return self._json(self.api.object_assets(m.group(1)))
+        m = re.fullmatch(r"/api/abilities", path)
+        if m:
+            return self._json(self.api.abilities())
+        m = re.fullmatch(r"/api/abilities/([A-Za-z0-9_]+)", path)
+        if m:
+            return self._json(self.api.ability(m.group(1)))
+        m = re.fullmatch(r"/api/abilities/([A-Za-z0-9_]+)/scripts", path)
+        if m:
+            return self._json(self.api.ability_scripts(m.group(1)))
+        m = re.fullmatch(r"/api/abilities/([A-Za-z0-9_]+)/effects", path)
+        if m:
+            return self._json(self.api.ability_effects(m.group(1)))
+        m = re.fullmatch(r"/api/scripts", path)
+        if m:
+            return self._json(self.api.scripts())
+        m = re.fullmatch(r"/api/scripts/detail", path)
+        if m:
+            return self._json(self.api.script_detail(query.get("list", [""])[0]))
         m = re.fullmatch(r"/api/backups", path)
         if m:
             return self._json(self.api.backups())
@@ -500,6 +599,33 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/maps/([A-Za-z0-9_]+)", path)
         if m:
             return self.api.map_action(m.group(1), payload)
+        m = re.fullmatch(r"/api/abilities/([A-Za-z0-9_]+)", path)
+        if m:
+            return self.api.ability_action(m.group(1), payload)
+        m = re.fullmatch(r"/api/abilities", path)
+        if m:
+            return self.api.create_ability(payload)
+        m = re.fullmatch(r"/api/scripts/insert", path)
+        if m:
+            return self.api.script_insert(payload)
+        m = re.fullmatch(r"/api/scripts/save", path)
+        if m:
+            return self.api.script_save(payload)
+        m = re.fullmatch(r"/api/scripts/rename", path)
+        if m:
+            return self.api.script_rename(payload)
+        m = re.fullmatch(r"/api/scripts/duplicate", path)
+        if m:
+            return self.api.script_duplicate(payload)
+        m = re.fullmatch(r"/api/scripts/delete", path)
+        if m:
+            return self.api.script_delete(payload)
+        m = re.fullmatch(r"/api/scripts/assign", path)
+        if m:
+            return self.api.script_assign(payload)
+        m = re.fullmatch(r"/api/scripts/replace_ref", path)
+        if m:
+            return self.api.script_replace_ref(payload)
         m = re.fullmatch(r"/api/validate", path)
         if m:
             return self.api.validate(payload)

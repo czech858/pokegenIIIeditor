@@ -12,6 +12,10 @@ A browser-based editor for poke decompilation checkouts that supports:
 - **pokeemerald-master** (classic layout) with all its existing features;
 - **pokeemerald-expansion** for mon, object, route, trainer and sprite data;
 - **pokefirered-master** (FireRed/LeafGreen) for the same domains;
+- an **abilities** editor (names, descriptions, expansion data fields);
+- a **script editor** with autocomplete of constants/variables/commands/labels
+  that can insert scripts into discovered script lists (move effects, ability
+  script lists, object animation tables, ...);
 - a startup dialog to choose which codebase is edited;
 - strict confinement: every read/write goes through the selected project root.
 
@@ -87,6 +91,17 @@ FireRed/LeafGreen (mostly Emerald-shaped):
 | Tutors | `src/data/pokemon/tutor_learnsets.h` (`sTutorMoves`, `sTutorLearnsets`) |
 | Trainers | `src/data/trainers.h`, `src/data/trainer_parties.h`, `include/constants/opponents.h` |
 
+Abilities and script lists:
+
+| Domain | Files |
+| --- | --- |
+| Abilities (classic/FireRed) | `src/data/text/abilities.h` (`gAbilityNames`, `gAbilityDescriptionPointers`, `s*Description`), `include/constants/abilities.h` |
+| Abilities (expansion) | `src/data/abilities.h` (`gAbilitiesInfo[ABILITIES_COUNT]`) |
+| Script lists (asm) | `data/**/*.s`, `data/**/*.inc`, `asm/**/*.s` (pointer lists such as `gBattleScriptsForMoveEffects`, `gBattlescriptsForUsingItem`, ability lists when present) |
+| Script lists (object) | `src/data/object_events/object_event_anims.h` and other `sAnimTable_*` tables |
+| Script lists (expansion move effects) | `src/data/battle_move_effects.h` (`gBattleMoveEffects`, `.battleScript`) |
+| Autocomplete symbols | `include/constants/**/*.h`, `asm/macros/*.inc`, script labels in `data/**/*.s|.inc` |
+
 ## 5. File layout changes
 
 ```
@@ -106,6 +121,8 @@ pokegenIIIeditor/
 ├── trainers.py             + ExpansionTrainerModel dispatch
 ├── expansion_trainers.py   .party parser/editor
 ├── maps.py                 map/route/object-event model + object graphics
+├── abilities.py            ability names/descriptions/fields
+├── scripts.py              symbol index, script-list discovery, insertion
 ├── graphics.py             profile-specific sprite specs
 ├── firered.py              FireRed/LeafGreen species/move-pool specifics
 ├── creators.py             non-master specs hidden / create rejected
@@ -128,9 +145,17 @@ tests/
 - [x] Encounters (same JSON schema) for both profiles.
 - [x] FireRed/LeafGreen profile: species/sprite/add-species, TM/HM + tutor pools,
       trainers, maps/routes/objects.
+- [x] Abilities editor for master, expansion and FireRed.
+- [x] Script editor: autocomplete symbol index, script-list discovery,
+      insertion into asm pointer lists, object animation tables and expansion
+      move-effect structs; edit/duplicate/rename/delete/assign operations.
+- [x] Ability window: related battle scripts with an editable script box,
+      C reference replacement, and ability creation with optional effect-code
+      sharing from a template.
 - [x] Validation: master unchanged; expansion and firered structural checks +
       full build (host-gcc harness only for master).
-- [x] Tests: 24 passing (`test_core` 13 + `test_profiles` 11).
+- [x] Tests: 34 passing (`test_core` 13 + `test_profiles` 11 +
+      `test_abilities_scripts` 10).
 - [x] Renamed the application/package to **pokegenIIIeditor** (CLI, UI, docs).
 - [x] README updated.
 
@@ -151,3 +176,19 @@ tests/
   set all six IV stats to the chosen value.
 - Possible future work: expansion creators, per-stat IV editing, object sprite
   PNG conversion (object assets are currently exposed as raw paths).
+- Script insertion does not renumber effect enums; a chosen slot is replaced
+  and "(append)" adds a trailing entry. New script definitions go to the same
+  asm file as the list (or `data/battle_scripts_1.s` for struct fields).
+- Script symbol indexing runs once per project (several seconds on the larger
+  checkouts) and only indexes C constants, asm macros and asm labels; local
+  script words are still suggested from the current buffer by the UI.
+- Ability editing covers names/descriptions plus expansion struct fields; the
+  battle behaviour of an ability still lives in C code.
+- Ability creation appends a constant at the end so existing ids stay stable.
+  "Share effect code" copies `case ABILITY_X:` labels (fall-through) and simple
+  `expr == ABILITY_X` comparisons from the template; other bespoke C logic must
+  be edited by hand.
+- Ability-script association is heuristic: labels named after the ability plus
+  `BattleScript_*` references within a window of the ability constant in C
+  sources. Deleting a script referenced from C is refused; asm list references
+  are replaced with a fallback script so table indices stay stable.

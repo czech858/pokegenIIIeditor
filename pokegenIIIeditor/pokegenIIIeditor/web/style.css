@@ -239,3 +239,53 @@ details[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 8
 #project-profile { margin-left: 6px; }
 #project-switch { margin-left: 8px; }
 #map-routes-only { margin-left: 8px; }
+
+/* script editor */
+.script-editor-wrap { position: relative; margin-top: 10px; }
+#script-editor {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 320px;
+  padding: 10px;
+  border: 1px solid var(--border, #cfd6dd);
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.45;
+  resize: vertical;
+  background: #fbfcfd;
+}
+.suggest {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  max-height: 220px;
+  overflow: auto;
+  background: #fff;
+  border: 1px solid #cfd6dd;
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .15);
+  z-index: 6;
+}
+.suggest.hidden { display: none; }
+.suggest-item {
+  padding: 5px 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  cursor: pointer;
+}
+.suggest-item:hover, .suggest-item.active { background: #fdecec; }
+.mono-editor {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid #cfd6dd;
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.4;
+  background: #fbfcfd;
+  resize: vertical;
+}

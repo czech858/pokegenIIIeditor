@@ -19,6 +19,8 @@
     <button data-tab="pokemon" class="active">Pokémon</button>
     <button data-tab="encounters">Encounters</button>
     <button data-tab="trainers">Trainers</button>
+    <button data-tab="abilities">Abilities</button>
+    <button data-tab="scripts">Scripts</button>
     <button data-tab="maps">Maps &amp; Routes</button>
     <button data-tab="validate">Validate</button>
   </nav>
@@ -80,6 +82,41 @@
     </aside>
     <div id="trainer-detail" class="detail">
       <p class="muted">Select a trainer on the left.</p>
+    </div>
+  </section>
+
+  <!-- ============================ Abilities ======================== -->
+  <section id="tab-abilities" class="tab">
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <input id="ability-search" type="search" placeholder="Search abilities…">
+        <button id="add-ability-btn" class="primary" title="Create a new ability">＋ Add</button>
+      </div>
+      <ul id="ability-list" class="species-list"></ul>
+    </aside>
+    <div id="ability-detail" class="detail">
+      <p class="muted">Select an ability on the left.</p>
+    </div>
+  </section>
+
+  <!-- ============================= Scripts ========================= -->
+  <section id="tab-scripts" class="tab">
+    <div class="panel">
+      <h2>Script editor</h2>
+      <p class="muted">Type a script. Suggestions come from the selected codebase's
+        constants, variables, commands, macros and labels (Ctrl+Space forces the list).</p>
+      <div class="row">
+        <select id="script-list"></select>
+        <select id="script-slot"></select>
+        <input id="script-label" placeholder="new label (optional)">
+        <button id="script-insert" class="primary">Insert into list</button>
+      </div>
+      <div class="script-editor-wrap">
+        <textarea id="script-editor" rows="18" spellcheck="false"
+          placeholder="BattleScript_MyScript::&#10;    printstring ...&#10;    end"></textarea>
+        <div id="script-suggest" class="suggest hidden"></div>
+      </div>
+      <p id="script-status" class="muted"></p>
     </div>
   </section>
 

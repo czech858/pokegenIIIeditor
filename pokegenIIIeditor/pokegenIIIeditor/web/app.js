@@ -13,6 +13,9 @@ const state = {
   trainers: [],
   trainerSelected: null,
   trainerDetail: null,
+  abilities: { list: [], selected: null, detail: null, scripts: {}, scriptSelected: null },
+  scripts: { symbols: null, lists: [], listId: null, detail: null,
+             suggestions: [], suggestIndex: 0, tokenStart: 0 },
   maps: { list: [], routes: [], selected: null, detail: null, routesOnly: false },
 };
 
@@ -112,6 +115,8 @@ function showTab(name) {
   $$("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   $$(".tab").forEach((t) => t.classList.toggle("active", t.id === `tab-${name}`));
   if (name === "maps" && !state.maps.list.length) initMaps().catch((e) => toast(e.message, "error"));
+  if (name === "abilities" && !state.abilities.list.length) initAbilities().catch((e) => toast(e.message, "error"));
+  if (name === "scripts" && !state.scripts.lists.length) initScripts().catch((e) => toast(e.message, "error"));
 }
 $$("nav button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
@@ -1193,6 +1198,418 @@ async function loadBackups() {
   } catch (e) { toast(e.message, "error"); }
 }
 
+/* ================================================================ SCRIPTS */
+function scriptSymbolPool() {
+  const s = state.scripts.symbols || {};
+  const out = [];
+  const seen = new Set();
+  for (const key of ["commands", "battle_commands", "movement_commands", "macros",
+                     "variables", "constants", "labels"]) {
+    for (const name of s[key] || []) {
+      if (!seen.has(name)) { seen.add(name); out.push(name); }
+    }
+  }
+  return out;
+}
+
+async function initScripts() {
+  const data = await api("/api/scripts");
+  state.scripts.symbols = data.symbols;
+  state.scripts.lists = data.lists;
+  state.scripts.pool = scriptSymbolPool();
+  const groups = {};
+  for (const l of data.lists) (groups[l.group] ||= []).push(l);
+  $("#script-list").innerHTML = Object.entries(groups).map(([g, ls]) =>
+    `<optgroup label="${esc(g)}">${ls.map((l) =>
+      `<option value="${esc(l.id)}">${esc(l.label)} (${l.count})</option>`).join("")}</optgroup>`).join("");
+  $("#script-list").onchange = () => loadScriptList($("#script-list").value);
+  if (data.lists.length) await loadScriptList(data.lists[0].id);
+}
+
+async function loadScriptList(id) {
+  state.scripts.listId = id;
+  const d = await api(`/api/scripts/detail?list=${encodeURIComponent(id)}`);
+  state.scripts.detail = d;
+  const slot = $("#script-slot");
+  slot.innerHTML = d.entries.map((e) =>
+    `<option value="${e.index}">${e.index}: ${esc(e.value)}</option>`).join("")
+    + (d.kind === "asm" ? '<option value="">(append)</option>' : "");
+  slot.onchange = () => {
+    const e = d.entries.find((x) => String(x.index) === slot.value);
+    if (e && e.body !== undefined && e.body !== null) {
+      $("#script-editor").value = e.body.replace(/^\n/, "").replace(/\n$/, "");
+    }
+  };
+  $("#script-status").textContent =
+    `${d.group} · ${d.kind} · ${d.file} · ${d.entries.length} entries`;
+}
+
+function hideSuggestions() {
+  $("#script-suggest").classList.add("hidden");
+  state.scripts.suggestions = [];
+}
+
+function updateSuggestions(force = false) {
+  const ed = $("#script-editor");
+  const caret = ed.selectionStart;
+  const token = (ed.value.slice(0, caret).match(/[A-Za-z0-9_]*$/) || [""])[0];
+  if (!force && token.length < 2) { hideSuggestions(); return; }
+  const starts = [];
+  const contains = [];
+  const pool = state.scripts.pool || scriptSymbolPool();
+  for (const name of pool) {
+    if (token && name.startsWith(token)) starts.push(name);
+    else if (token && name.toLowerCase().includes(token.toLowerCase())) contains.push(name);
+    if (starts.length >= 15) break;
+  }
+  const items = [...new Set([...starts, ...contains])].slice(0, 15);
+  if (!items.length) { hideSuggestions(); return; }
+  state.scripts.suggestions = items;
+  state.scripts.suggestIndex = 0;
+  state.scripts.tokenStart = caret - token.length;
+  const box = $("#script-suggest");
+  box.innerHTML = items.map((name, i) =>
+    `<div class="suggest-item ${i === 0 ? "active" : ""}" data-i="${i}">${esc(name)}</div>`).join("");
+  box.classList.remove("hidden");
+  box.querySelectorAll(".suggest-item").forEach((el) => {
+    el.addEventListener("mousedown", (ev) => {
+      ev.preventDefault();
+      acceptSuggestion(Number(el.dataset.i));
+    });
+  });
+}
+
+function acceptSuggestion(i) {
+  const ed = $("#script-editor");
+  const name = state.scripts.suggestions[i];
+  if (!name) return;
+  const caret = ed.selectionStart;
+  const start = state.scripts.tokenStart;
+  ed.value = ed.value.slice(0, start) + name + ed.value.slice(caret);
+  const pos = start + name.length;
+  ed.selectionStart = pos;
+  ed.selectionEnd = pos;
+  ed.focus();
+  hideSuggestions();
+}
+
+function scriptEditorKeydown(ev) {
+  const open = !$("#script-suggest").classList.contains("hidden")
+    && state.scripts.suggestions.length > 0;
+  if (ev.ctrlKey && ev.key === " ") {
+    ev.preventDefault();
+    updateSuggestions(true);
+    return;
+  }
+  if (!open) return;
+  if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+    ev.preventDefault();
+    const n = state.scripts.suggestions.length;
+    state.scripts.suggestIndex =
+      (state.scripts.suggestIndex + (ev.key === "ArrowDown" ? 1 : n - 1)) % n;
+    $$("#script-suggest .suggest-item").forEach((el, i) =>
+      el.classList.toggle("active", i === state.scripts.suggestIndex));
+  } else if (ev.key === "Enter" || ev.key === "Tab") {
+    ev.preventDefault();
+    acceptSuggestion(state.scripts.suggestIndex);
+  } else if (ev.key === "Escape") {
+    hideSuggestions();
+  }
+}
+
+async function insertScript() {
+  const list = state.scripts.listId;
+  if (!list) { toast("Select a script list first", "error"); return; }
+  const raw = $("#script-slot").value;
+  const payload = {
+    list,
+    index: raw === "" ? null : Number(raw),
+    text: $("#script-editor").value,
+    label: $("#script-label").value.trim(),
+  };
+  try {
+    state.scripts.detail = await post("/api/scripts/insert", payload);
+    toast("Script inserted", "ok");
+    await loadScriptList(list);
+  } catch (e) { toast(e.message, "error"); }
+}
+
+/* =============================================================== ABILITIES */
+async function initAbilities() {
+  const data = await api("/api/abilities");
+  state.abilities.list = data.abilities;
+  renderAbilityList();
+  const target = state.abilities.selected || (state.abilities.list[0] && state.abilities.list[0].const);
+  if (target) await selectAbility(target);
+}
+
+function renderAbilityList() {
+  const q = ($("#ability-search").value || "").toLowerCase();
+  const list = state.abilities.list.filter((a) =>
+    !q || a.name.toLowerCase().includes(q) || a.const.toLowerCase().includes(q));
+  $("#ability-list").innerHTML = list.map((a) => `
+    <li class="${a.const === state.abilities.selected ? "active" : ""}" data-ability="${esc(a.const)}">
+      <span class="mon-name">${esc(a.name || a.const)}</span>
+      <span class="mon-id">${esc(a.const.replace("ABILITY_", ""))}</span>
+    </li>`).join("") || '<li class="muted">No abilities.</li>';
+  $$("#ability-list li[data-ability]").forEach((li) =>
+    li.addEventListener("click", () => selectAbility(li.dataset.ability)));
+}
+
+async function selectAbility(constName) {
+  state.abilities.selected = constName;
+  renderAbilityList();
+  state.abilities.detail = await api(`/api/abilities/${encodeURIComponent(constName)}`);
+  renderAbilityDetail();
+}
+
+function renderAbilityDetail() {
+  const d = state.abilities.detail;
+  if (!d) return;
+  const fieldRows = Object.entries(d.fields || {}).map(([k, v]) => {
+    const input = /^(TRUE|FALSE)$/.test(String(v))
+      ? `<select data-ability-field="${esc(k)}"><option${v === "FALSE" ? " selected" : ""}>FALSE</option><option${v === "TRUE" ? " selected" : ""}>TRUE</option></select>`
+      : `<input class="mono" data-ability-field="${esc(k)}" value="${esc(v)}">`;
+    return field(k, input);
+  }).join("");
+  $("#ability-detail").innerHTML = `
+    <div class="detail-head">
+      <h2>${esc(d.name || d.const)}</h2>
+      <span class="const">${esc(d.const)}</span>
+      <span class="badge">${esc(d.profile)}</span>
+      <div class="spacer"></div>
+      <button id="save-ability" class="primary">Save changes</button>
+    </div>
+    <div class="panel">
+      <h2>Ability data</h2>
+      <div class="grid">
+        ${field(`Name (max ${d.max_name_length})`, `<input id="ab-name" maxlength="${d.max_name_length}" value="${esc(d.name)}">`)}
+        ${field("Description", `<textarea id="ab-description" rows="3">${esc(d.description)}</textarea>`)}
+      </div>
+      ${fieldRows ? `<h3>Extra fields</h3><div class="grid">${fieldRows}</div>` : ""}
+      <p class="muted">${d.fields && Object.keys(d.fields).length
+        ? "Fields are stored in gAbilitiesInfo; enter C values exactly as they should be written."
+        : "This codebase stores ability names and descriptions in the ability text tables."}</p>
+    </div>
+    <div class="panel" id="ability-script-panel">
+      <p class="muted">Loading related scripts…</p>
+    </div>`;
+  $("#save-ability").onclick = saveAbility;
+  loadAbilityScripts(d.const);
+}
+
+function openNewAbility() {
+  const templates = state.abilities.list.filter((a) => a.const !== "ABILITY_NONE");
+  const maxLen = (state.abilities.detail && state.abilities.detail.max_name_length) || 12;
+  openModal(`
+    <h2>New ability</h2>
+    <div class="grid">
+      ${field("Constant suffix", '<input id="na-suffix" placeholder="MY_ABILITY">')}
+      ${field("Display name", `<input id="na-name" maxlength="${maxLen}">`)}
+      ${field("Description", '<textarea id="na-desc" rows="3"></textarea>')}
+      ${field("Template ability", `<select id="na-template">${templates.map((a) =>
+        `<option value="${esc(a.const)}">${esc(a.name)} (${esc(a.const)})</option>`).join("")}</select>`)}
+      <label class="check"><input type="checkbox" id="na-share" checked>
+        Share the template's effect code</label>
+    </div>
+    <div class="modal-actions">
+      <button id="na-cancel">Cancel</button>
+      <button id="na-create" class="primary">Create ability</button>
+    </div>`);
+  $("#na-cancel").onclick = closeModal;
+  $("#na-create").onclick = createAbility;
+}
+
+async function createAbility() {
+  const payload = {
+    suffix: $("#na-suffix").value.trim().toUpperCase(),
+    display_name: $("#na-name").value.trim(),
+    description: $("#na-desc").value,
+    template: $("#na-template").value,
+    share_effect: $("#na-share").checked,
+  };
+  try {
+    const created = await post("/api/abilities", payload);
+    closeModal();
+    state.abilities.list = (await api("/api/abilities")).abilities;
+    state.abilities.scripts = {};
+    renderAbilityList();
+    await selectAbility(created.const);
+    toast("Ability created", "ok");
+  } catch (e) { toast(e.message, "error"); }
+}
+
+async function saveAbility() {
+  const d = state.abilities.detail;
+  const fields = {};
+  $$("#ability-detail [data-ability-field]").forEach((el) => {
+    fields[el.dataset.abilityField] = el.value;
+  });
+  try {
+    state.abilities.detail = await post(`/api/abilities/${encodeURIComponent(d.const)}`, {
+      name: $("#ab-name").value.trim(),
+      description: $("#ab-description").value,
+      fields,
+    });
+    renderAbilityDetail();
+    const idx = state.abilities.list.findIndex((a) => a.const === d.const);
+    if (idx >= 0) state.abilities.list[idx] = { ...state.abilities.list[idx],
+      name: state.abilities.detail.name, description: state.abilities.detail.description };
+    renderAbilityList();
+    toast("Ability saved", "ok");
+  } catch (e) { toast(e.message, "error"); }
+}
+
+async function loadAbilityScripts(constName) {
+  const panel = $("#ability-script-panel");
+  if (!panel) return;
+  let data = state.abilities.scripts[constName];
+  if (!data) {
+    try {
+      data = await api(`/api/abilities/${encodeURIComponent(constName)}/scripts`);
+    } catch (e) {
+      panel.innerHTML = `<p class="muted">Could not load scripts: ${esc(e.message)}</p>`;
+      return;
+    }
+    state.abilities.scripts[constName] = data;
+  }
+  if (state.abilities.selected === constName) renderAbilityScriptPanel(constName);
+}
+
+function renderAbilityScriptPanel(constName) {
+  const panel = $("#ability-script-panel");
+  if (!panel) return;
+  const data = state.abilities.scripts[constName] || { scripts: [] };
+  const scripts = data.scripts || [];
+  if (!scripts.length) {
+    panel.innerHTML = `<h2>Ability script</h2>
+      <p class="muted">No script label is associated with ${esc(constName)} in this checkout.
+      Create one in the Scripts tab and assign it to a list.</p>`;
+    return;
+  }
+  if (!scripts.some((s) => s.label === state.abilities.scriptSelected)) {
+    state.abilities.scriptSelected = scripts[0].label;
+  }
+  const current = scripts.find((s) => s.label === state.abilities.scriptSelected) || scripts[0];
+  const allLists = data.lists || [];
+  const groups = {};
+  for (const l of allLists) (groups[l.group] ||= []).push(l);
+  panel.innerHTML = `
+    <h2>Ability script</h2>
+    <div class="row">
+      <select id="ab-script-select">${scripts.map((s) =>
+        `<option value="${esc(s.label)}"${s.label === current.label ? " selected" : ""}>${esc(s.label)}</option>`).join("")}</select>
+      <span class="badge">${scripts.length} related</span>
+      <span class="muted mono">${esc(current.file)}</span>
+    </div>
+    <textarea id="ab-script-body" rows="14" class="mono-editor" spellcheck="false">${esc(current.body)}</textarea>
+    <div class="row" style="margin-top:8px">
+      <button id="ab-script-save" class="primary">Save script</button>
+      <button id="ab-script-dup" class="small">Duplicate…</button>
+      <button id="ab-script-ren" class="small">Rename…</button>
+      <button id="ab-script-del" class="small danger">Delete</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <select id="ab-script-target">
+        ${Object.entries(groups).map(([g, ls]) =>
+          `<optgroup label="${esc(g)}">${ls.map((l) =>
+            `<option value="${esc(l.id)}">${esc(l.label)} (${l.count})</option>`).join("")}</optgroup>`).join("")}
+      </select>
+      <select id="ab-script-slot" disabled><option>(select a list)</option></select>
+      <button id="ab-script-assign" class="small" disabled>Insert into list</button>
+    </div>
+    ${(current.c_references || []).length ? `
+    <div class="row" style="margin-top:8px">
+      <select id="ab-c-ref">${current.c_references.map((r, i) =>
+        `<option value="${i}">${esc(r.file)}:${r.line}</option>`).join("")}</select>
+      <input id="ab-c-new" value="${esc(current.label)}">
+      <button id="ab-c-replace" class="small">Replace C reference</button>
+    </div>` : ""}`;
+  $("#ab-script-select").onchange = () => {
+    state.abilities.scriptSelected = $("#ab-script-select").value;
+    renderAbilityScriptPanel(constName);
+  };
+  $("#ab-script-save").onclick = () => abilityScriptOp("save", constName, {
+    label: current.label, body: $("#ab-script-body").value });
+  $("#ab-script-dup").onclick = () => {
+    const nl = prompt("New label for the copy:", current.label + "_Copy");
+    if (nl) abilityScriptOp("duplicate", constName, {
+      label: current.label, new_label: nl,
+      list: $("#ab-script-target").value || null,
+      index: $("#ab-script-slot").value === "" ? null : Number($("#ab-script-slot").value) });
+  };
+  $("#ab-script-ren").onclick = () => {
+    const nl = prompt("Rename script to:", current.label);
+    if (nl && nl !== current.label) abilityScriptOp("rename", constName, {
+      label: current.label, new_label: nl });
+  };
+  $("#ab-script-del").onclick = () => {
+    if (confirm(`Delete ${current.label}? References in script lists will be replaced with a safe fallback.`))
+      abilityScriptOp("delete", constName, { label: current.label });
+  };
+  const target = $("#ab-script-target");
+  if (target) {
+    target.onchange = async () => {
+      try {
+        const d = await api(`/api/scripts/detail?list=${encodeURIComponent(target.value)}`);
+        const slot = $("#ab-script-slot");
+        slot.disabled = false;
+        slot.innerHTML = d.entries.map((e) =>
+          `<option value="${e.index}">${e.index}: ${esc(e.value)}</option>`).join("")
+          + (d.kind === "asm" ? '<option value="">(append)</option>' : "");
+        $("#ab-script-assign").disabled = false;
+      } catch (e) { toast(e.message, "error"); }
+    };
+    $("#ab-script-assign").onclick = () => abilityScriptOp("assign", constName, {
+      label: current.label, list: target.value,
+      index: $("#ab-script-slot").value === "" ? null : Number($("#ab-script-slot").value) });
+  }
+  const crefBtn = $("#ab-c-replace");
+  if (crefBtn) {
+    crefBtn.onclick = async () => {
+      const ref = current.c_references[Number($("#ab-c-ref").value)];
+      const nv = $("#ab-c-new").value.trim();
+      if (!ref || !nv) return;
+      try {
+        await post("/api/scripts/replace_ref", {
+          file: ref.file, start: ref.start, end: ref.end,
+          old: current.label, new: nv,
+        });
+        current.c_references = current.c_references.filter((r) => r !== ref);
+        const tgt = scripts.find((s) => s.label === nv);
+        if (tgt) (tgt.c_references ||= []).push({ ...ref });
+        toast("C reference replaced", "ok");
+        renderAbilityScriptPanel(constName);
+      } catch (e) { toast(e.message, "error"); }
+    };
+  }
+}
+
+async function abilityScriptOp(kind, constName, payload) {
+  try {
+    const res = await post(`/api/scripts/${kind}`, payload);
+    const cache = state.abilities.scripts[constName];
+    if (cache) {
+      if (kind === "save") {
+        const s = cache.scripts.find((x) => x.label === payload.label);
+        if (s) { s.body = res.body; s.references = res.references; }
+      } else if (kind === "duplicate") {
+        cache.scripts.push(res);
+        state.abilities.scriptSelected = res.label;
+      } else if (kind === "rename") {
+        const i = cache.scripts.findIndex((x) => x.label === payload.label);
+        if (i >= 0) cache.scripts[i] = res;
+        state.abilities.scriptSelected = res.label;
+      } else if (kind === "delete") {
+        cache.scripts = cache.scripts.filter((x) => x.label !== payload.label);
+        state.abilities.scriptSelected = null;
+      }
+    }
+    toast(`Script ${kind} ok`, "ok");
+    renderAbilityScriptPanel(constName);
+  } catch (e) { toast(e.message, "error"); }
+}
+
 /* ================================================================== MAPS */
 async function initMaps() {
   const data = await api("/api/maps");
@@ -1388,6 +1805,9 @@ async function applyProjectSelection() {
     state.detail = null;
     state.trainerSelected = null;
     state.trainerDetail = null;
+    state.abilities = { list: [], selected: null, detail: null, scripts: {}, scriptSelected: null };
+    state.scripts = { symbols: null, lists: [], listId: null, detail: null,
+                      suggestions: [], suggestIndex: 0, tokenStart: 0 };
     state.maps = { list: [], routes: [], selected: null, detail: null, routesOnly: false };
     await refreshAll();
     toast("Switched codebase");
@@ -1410,6 +1830,8 @@ async function refreshAll() {
   renderSpeciesList();
   const jobs = [initEncounters(), initTrainers(), loadBackups()];
   if ($("#tab-maps").classList.contains("active")) jobs.push(initMaps());
+  if ($("#tab-abilities").classList.contains("active")) jobs.push(initAbilities());
+  if ($("#tab-scripts").classList.contains("active")) jobs.push(initScripts());
   const target = state.selected || (state.species[0] && state.species[0].const);
   if (target) jobs.push(selectSpecies(target));
   await Promise.allSettled(jobs);
@@ -1428,6 +1850,11 @@ async function boot() {
   $("#trainer-search").addEventListener("input", renderTrainerList);
   $("#map-search").addEventListener("input", renderMapList);
   $("#map-routes-only").addEventListener("change", renderMapList);
+  $("#ability-search").addEventListener("input", renderAbilityList);
+  $("#add-ability-btn").addEventListener("click", openNewAbility);
+  $("#script-editor").addEventListener("input", () => updateSuggestions());
+  $("#script-editor").addEventListener("keydown", scriptEditorKeydown);
+  $("#script-insert").addEventListener("click", insertScript);
   $("#add-species-btn").addEventListener("click", openAddSpecies);
   $("#run-validation").addEventListener("click", runValidation);
   $("#build-rom").addEventListener("click", buildRom);
@@ -1446,7 +1873,7 @@ async function boot() {
   renderEmulatorInfo();
   const fromHash = () => {
     const h = location.hash.replace("#", "");
-    if (["pokemon", "encounters", "trainers", "maps", "validate"].includes(h)) showTab(h);
+    if (["pokemon", "encounters", "trainers", "abilities", "scripts", "maps", "validate"].includes(h)) showTab(h);
   };
   window.addEventListener("hashchange", fromHash);
   fromHash();
